@@ -1,3 +1,4 @@
 asterisk-ami>=0.1.7
 pytest-homeassistant-custom-component
+habluetooth<6
 pre-commit
