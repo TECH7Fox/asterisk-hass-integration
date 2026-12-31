@@ -180,7 +180,7 @@ class ConnectedLineSensor(AsteriskDeviceEntity, SensorEntity):
 
 
 class DTMFSentSensor(AsteriskDeviceEntity, SensorEntity):
-    """Sensor entity with the latest DTMF sent."""
+    """Sensor entity with the latest DTMF sent by this endpoint."""
 
     def __init__(self, hass, entry, device):
         """Initialize the sensor."""
@@ -189,15 +189,28 @@ class DTMFSentSensor(AsteriskDeviceEntity, SensorEntity):
         self._name = f"{device['extension']} DTMF Sent"
         self._state = None
         self._extra_attributes = {}
+        self._channel_pattern = re.compile(
+            rf"^{re.escape(device['tech'])}/{re.escape(device['extension'])}-"
+        )
+        # In Asterisk AMI DTMFBegin events, Direction="Received" means DTMF was
+        # received by Asterisk from this channel (i.e. sent by this endpoint).
         self._ami_client.add_event_listener(
             self.handle_dtmf,
             white_list=["DTMFBegin"],
-            ConnectedLineNum=device["extension"],
-            Direction="Sent",
+            Direction="Received",
         )
 
+    def _matches_device(self, event: Event) -> bool:
+        """Return whether the DTMF event belongs to this endpoint."""
+        data = event.keys if isinstance(event, Event) else event
+        if self._channel_pattern.match(data.get("Channel", "")):
+            return True
+        return data.get("CallerIDNum") == self._device["extension"]
+
     def handle_dtmf(self, event: Event, **kwargs):
-        """Handle an DTMF event."""
+        """Handle a DTMF event."""
+        if not self._matches_device(event):
+            return
         self._state = now()
         self._extra_attributes = {
             "Channel": event["Channel"],
@@ -212,7 +225,7 @@ class DTMFSentSensor(AsteriskDeviceEntity, SensorEntity):
 
     @property
     def state(self) -> str:
-        """Return registered state."""
+        """Return latest DTMF timestamp."""
         return self._state
 
     @property
@@ -226,7 +239,7 @@ class DTMFSentSensor(AsteriskDeviceEntity, SensorEntity):
 
 
 class DTMFReceivedSensor(AsteriskDeviceEntity, SensorEntity):
-    """Sensor entity with the latest DTMF received."""
+    """Sensor entity with the latest DTMF received by this endpoint."""
 
     def __init__(self, hass, entry, device):
         """Initialize the sensor."""
@@ -235,19 +248,34 @@ class DTMFReceivedSensor(AsteriskDeviceEntity, SensorEntity):
         self._name = f"{device['extension']} DTMF Received"
         self._state = None
         self._extra_attributes = {}
+        self._channel_pattern = re.compile(
+            rf"^{re.escape(device['tech'])}/{re.escape(device['extension'])}-"
+        )
+        # In Asterisk AMI DTMFBegin events, Direction="Sent" means DTMF was
+        # sent by Asterisk to this channel (i.e. received by this endpoint).
         self._ami_client.add_event_listener(
             self.handle_dtmf,
             white_list=["DTMFBegin"],
-            ConnectedLineNum=device["extension"],
-            Direction="Received",
+            Direction="Sent",
         )
 
+    def _matches_device(self, event: Event) -> bool:
+        """Return whether the DTMF event belongs to this endpoint."""
+        data = event.keys if isinstance(event, Event) else event
+        if self._channel_pattern.match(data.get("Channel", "")):
+            return True
+        return data.get("CallerIDNum") == self._device["extension"]
+
     def handle_dtmf(self, event: Event, **kwargs):
-        """Handle an DTMF event."""
+        """Handle a DTMF event."""
+        if not self._matches_device(event):
+            return
         self._state = now()
         self._extra_attributes = {
             "Channel": event["Channel"],
             "Digit": event["Digit"],
+            "CallerIDNum": event["CallerIDNum"],
+            "CallerIDName": event["CallerIDName"],
             "ConnectedLineNum": event["ConnectedLineNum"],
             "ConnectedLineName": event["ConnectedLineName"],
             "Context": event["Context"],
@@ -256,7 +284,7 @@ class DTMFReceivedSensor(AsteriskDeviceEntity, SensorEntity):
 
     @property
     def state(self) -> str:
-        """Return registered state."""
+        """Return latest DTMF timestamp."""
         return self._state
 
     @property
