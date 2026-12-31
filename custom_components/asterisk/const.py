@@ -26,6 +26,13 @@ STATE_ICONS = {
     "On hold": "mdi:phone-paused",
     "Unknown": "mdi:phone-off",
 }
+NON_REGISTERED_STATES = {
+    "INVALID",
+    "REJECTED",
+    "UNAVAILABLE",
+    "UNKNOWN",
+    "UNREGISTERED",
+}
 SIP_LOADED = "sip_loaded"
 PJSIP_LOADED = "pjsip_loaded"
 REGISTRATIONS = "registrations"

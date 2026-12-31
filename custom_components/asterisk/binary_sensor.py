@@ -13,6 +13,7 @@ from .const import (
     AUTO_RECONNECT,
     CLIENT,
     DOMAIN,
+    NON_REGISTERED_STATES,
     REGISTRATION_ENTITIES,
     REGISTRATIONS,
 )
@@ -43,9 +44,7 @@ class RegisteredSensor(AsteriskDeviceEntity, BinarySensorEntity):
         super().__init__(hass, entry, device)
         self._unique_id = f"{self._unique_id_prefix}_registered"
         self._name = f"{device['extension']} Registered"
-        self._state = (
-            device["status"] != "Unavailable" and device["status"] != "Unknown"
-        )
+        self._state = device["status"].upper() not in NON_REGISTERED_STATES
         self._ami_client.add_event_listener(
             self.handle_state_change,
             white_list=["DeviceStateChange"],
@@ -53,9 +52,9 @@ class RegisteredSensor(AsteriskDeviceEntity, BinarySensorEntity):
         )
 
     def handle_state_change(self, event: Event, **kwargs):
-        """Handle an device state change event."""
+        """Handle a device state change event."""
         state = event["State"]
-        self._state = state != "UNAVAILABLE" and state != "UNKNOWN"
+        self._state = state.upper() not in NON_REGISTERED_STATES
         self.schedule_update_ha_state()
 
     @property
