@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import threading
 
 from asterisk.ami import AMIClient, AutoReconnect, Event, SimpleAction
 from homeassistant.config_entries import ConfigEntry
@@ -23,6 +24,7 @@ from .const import (
     EVENT_USER_EVENT,
     PJSIP_LOADED,
     PLATFORMS,
+    PLATFORMS_LOADING,
     REGISTRATION_ENTITIES,
     REGISTRATIONS,
     REGISTRATIONS_LOADED,
@@ -97,12 +99,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.debug("Outbound registrations loaded.")
             data[REGISTRATIONS_LOADED] = True
 
-        if data[SIP_LOADED] and data[PJSIP_LOADED] and data[REGISTRATIONS_LOADED]:
-            _LOGGER.debug("Devices and registrations loaded. Loading platforms.")
-            asyncio.run_coroutine_threadsafe(
-                hass.config_entries.async_forward_entry_setups(entry, PLATFORMS),
-                hass.loop
-            )
+        load_platforms_if_ready()
+
+    platforms_lock = threading.Lock()
+
+    def load_platforms_if_ready():
+        """Load the platforms once every list is complete or known to be absent.
+
+        Called from the AMI event thread when a list completes, and from setup
+        when Asterisk refuses a list (module not loaded): no completion event
+        follows a refusal, so nothing else would re-check after it.
+        """
+        data = hass.data[DOMAIN][entry.entry_id]
+        with platforms_lock:
+            if data[PLATFORMS_LOADING] or not (
+                data[SIP_LOADED] and data[PJSIP_LOADED] and data[REGISTRATIONS_LOADED]
+            ):
+                return
+            data[PLATFORMS_LOADING] = True
+        _LOGGER.debug("Devices and registrations loaded. Loading platforms.")
+        asyncio.run_coroutine_threadsafe(
+            hass.config_entries.async_forward_entry_setups(entry, PLATFORMS),
+            hass.loop
+        )
 
     def forward_user_event(event: Event, **kwargs):
         """Forward AMI UserEvent events to the Home Assistant event bus."""
@@ -155,6 +174,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         SIP_LOADED: False,
         PJSIP_LOADED: False,
         REGISTRATIONS_LOADED: False,
+        PLATFORMS_LOADING: False,
     }
     hass.services.async_register(DOMAIN, "send_action", send_action_service)
 
@@ -176,6 +196,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if f.response.is_error():
         _LOGGER.debug("SIP module not loaded. Skipping SIP devices.")
         hass.data[DOMAIN][entry.entry_id][SIP_LOADED] = True
+        load_platforms_if_ready()
 
     client.add_event_listener(create_PJSIP_device, white_list=["EndpointList"])
     client.add_event_listener(devices_complete, white_list=["EndpointListComplete"])
@@ -183,6 +204,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if f.response.is_error():
        _LOGGER.debug("PJSIP module not loaded. Skipping PJSIP devices.")
        hass.data[DOMAIN][entry.entry_id][PJSIP_LOADED] = True
+       load_platforms_if_ready()
 
     # Outbound registrations (trunks); loading the platforms waits for this list too
     client.add_event_listener(
@@ -195,6 +217,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if f.response.is_error():
         _LOGGER.debug("No outbound registrations. Skipping registration sensors.")
         hass.data[DOMAIN][entry.entry_id][REGISTRATIONS_LOADED] = True
+        load_platforms_if_ready()
 
     return True
 
